@@ -32,7 +32,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.config import Settings
 from app.core.database import check_database_connection, close_database_connections
 from app.core.exceptions import TSECodalException
-from app.api.v1 import companies, upload, reports, analysis
+from app.api.v1 import companies, upload, reports, analysis, health
 
 # Configure logging
 logging.basicConfig(
@@ -151,6 +151,7 @@ app.include_router(companies.router, prefix="/api/v1")
 app.include_router(upload.router, prefix="/api/v1")
 app.include_router(reports.router, prefix="/api/v1")
 app.include_router(analysis.router, prefix="/api/v1")
+app.include_router(health.router, prefix="/api/v1")  # Health & Monitoring endpoints
 
 
 # =============================================================================
