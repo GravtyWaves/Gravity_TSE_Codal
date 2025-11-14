@@ -1,0 +1,144 @@
+version: '3.8'
+
+services:
+  # PostgreSQL Database
+  tse-codal-db:
+    image: postgres:16-alpine
+    container_name: tse-codal-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: tse_codal_db
+      POSTGRES_USER: tse_user
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-tse_password}
+      POSTGRES_INITDB_ARGS: "--encoding=UTF8 --locale=en_US.UTF-8"
+      TZ: Asia/Tehran
+    ports:
+      - "5432:5432"
+    volumes:
+      - tse_codal_data:/var/lib/postgresql/data
+      - ./scripts/init-db.sql:/docker-entrypoint-initdb.d/init-db.sql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U tse_user -d tse_codal_db"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - tse-codal-network
+
+  # FastAPI Application
+  tse-codal-api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: tse-codal-api
+    restart: unless-stopped
+    depends_on:
+      tse-codal-db:
+        condition: service_healthy
+    environment:
+      # Application
+      APP_NAME: "Gravity TSE Codal"
+      APP_VERSION: "1.0.0"
+      APP_ENV: ${APP_ENV:-development}
+      DEBUG: ${DEBUG:-true}
+      
+      # API
+      API_HOST: "0.0.0.0"
+      API_PORT: "8100"
+      API_PREFIX: "/api/v1"
+      
+      # Database
+      DATABASE_URL: "postgresql+asyncpg://tse_user:${DB_PASSWORD:-tse_password}@tse-codal-db:5432/tse_codal_db"
+      DB_SCHEMA: "tse"
+      
+      # GravityTSE Integration (Standalone mode - disabled)
+      GRAVITYTSE_INTEGRATION: "false"
+      
+      # Security
+      SECRET_KEY: ${SECRET_KEY:-dev-secret-key-change-in-production}
+      
+      # Logging
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      LOG_FORMAT: "json"
+      
+      # File Upload
+      UPLOAD_DIR: "/app/uploads"
+      MAX_FILE_SIZE: "10485760"
+      
+      # Monitoring
+      PROMETHEUS_ENABLED: "true"
+      PROMETHEUS_PORT: "9090"
+      
+      # CORS
+      CORS_ORIGINS: "http://localhost:3000,http://localhost:8080,http://localhost:8100"
+      
+      # Timezone
+      TZ: Asia/Tehran
+    ports:
+      - "8100:8100"
+      - "9090:9090"  # Prometheus metrics
+    volumes:
+      - ./app:/app/app
+      - ./uploads:/app/uploads
+      - ./logs:/app/logs
+      - ./Source_Codal_Data:/app/Source_Codal_Data
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8100/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+    networks:
+      - tse-codal-network
+
+  # Redis (Optional - for caching)
+  tse-codal-redis:
+    image: redis:7-alpine
+    container_name: tse-codal-redis
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    volumes:
+      - tse_codal_redis:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - tse-codal-network
+    profiles:
+      - with-cache
+
+  # pgAdmin (Optional - for database management)
+  tse-codal-pgadmin:
+    image: dpage/pgadmin4:latest
+    container_name: tse-codal-pgadmin
+    restart: unless-stopped
+    environment:
+      PGADMIN_DEFAULT_EMAIL: admin@gravitytse.com
+      PGADMIN_DEFAULT_PASSWORD: ${PGADMIN_PASSWORD:-admin}
+      PGADMIN_CONFIG_SERVER_MODE: "False"
+    ports:
+      - "5050:80"
+    volumes:
+      - tse_codal_pgadmin:/var/lib/pgadmin
+    depends_on:
+      - tse-codal-db
+    networks:
+      - tse-codal-network
+    profiles:
+      - with-admin
+
+volumes:
+  tse_codal_data:
+    driver: local
+  tse_codal_redis:
+    driver: local
+  tse_codal_pgadmin:
+    driver: local
+
+networks:
+  tse-codal-network:
+    driver: bridge
+    name: tse-codal-network
